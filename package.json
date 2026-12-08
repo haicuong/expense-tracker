@@ -9,7 +9,9 @@
     "lint": "eslint",
     "db:generate": "prisma generate",
     "db:migrate:dev": "prisma migrate dev",
-    "db:migrate:deploy": "prisma migrate deploy"
+    "db:migrate:deploy": "prisma migrate deploy",
+    "db:migrate:test": "npx dotenv run -f .env.test --override -- npx prisma migrate deploy",
+    "db:migrate:local": "npm run db:migrate:deploy && npm run db:migrate:test"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
