@@ -10,13 +10,15 @@
     "db:generate": "prisma generate",
     "db:migrate:dev": "prisma migrate dev",
     "db:migrate:deploy": "prisma migrate deploy",
-    "db:migrate:test": "npx dotenv run -f .env.test --override -- npx prisma migrate deploy",
+    "db:migrate:test": "dotenv run -f .env.test --override -- npx prisma migrate deploy",
+    "db:migrate:prod": "dotenv run -f .env.production --override -- npx prisma migrate deploy",
     "db:migrate:local": "npm run db:migrate:deploy && npm run db:migrate:test"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
     "@prisma/adapter-pg": "^7.10.1",
     "@prisma/client": "^7.10.1",
+    "@vercel/functions": "^3.12.2",
     "class-variance-authority": "^0.7.1",
     "cn": "^0.5.2",
     "lucide-react": "^1.88.0",
@@ -41,6 +43,7 @@
     "eslint-config-next": "16.5.0",
     "prisma": "^7.10.1",
     "tailwindcss": "4.3.3",
+    "tsx": "^4.23.15",
     "typescript": "^5",
     "vitest": "^5.1.2"
   },
