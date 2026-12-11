@@ -20,7 +20,7 @@ Upgrade reminders emitted by this project's installed Next.js CLI during `next d
 
 # Project Agent Guide
 
-This repository is **Expense Tracker** (`package.json` name: `invoice-tracker`), a multi-tenant Next.js 16 + Prisma 7 + Neon PostgreSQL application.
+This repository is **Expense Tracker**, a multi-tenant Next.js 16 + Prisma 7 + Neon PostgreSQL application.
 
 ## 1. Current Implementation Status vs. Roadmap
 
