@@ -1,13 +1,11 @@
 import { Suspense } from "react";
-import { cookies } from "next/headers";
 import { AuthForm, SignOutButton } from "@/components/auth-form";
-import { SESSION_COOKIE_NAME, verifyToken } from "@/lib/session";
+import { getUser } from "@/lib/dal";
 
 async function AuthContent() {
-  const token = (await cookies()).get(SESSION_COOKIE_NAME)?.value ?? "";
-  const session = token ? await verifyToken(token) : null;
+  const user = await getUser();
 
-  if (session) {
+  if (user) {
     return (
       <div className="w-full max-w-md space-y-5 rounded-xl border border-border bg-card p-6 text-card-foreground shadow-sm">
         <div className="space-y-1">
@@ -20,11 +18,15 @@ async function AuthContent() {
         <dl className="space-y-2 rounded-lg border border-border bg-muted/50 p-4 text-sm">
           <div className="flex justify-between gap-4">
             <dt className="text-muted-foreground">User ID</dt>
-            <dd className="font-mono">{session.userId}</dd>
+            <dd className="font-mono">{user.id}</dd>
           </div>
           <div className="flex justify-between gap-4">
-            <dt className="text-muted-foreground">Token Version</dt>
-            <dd className="font-mono">{session.tokenVersion}</dd>
+            <dt className="text-muted-foreground">Name</dt>
+            <dd>{user.name}</dd>
+          </div>
+          <div className="flex justify-between gap-4">
+            <dt className="text-muted-foreground">Email</dt>
+            <dd>{user.email}</dd>
           </div>
         </dl>
 

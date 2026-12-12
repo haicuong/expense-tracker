@@ -4,72 +4,67 @@ import { useActionState, useState } from "react";
 import { useRouter } from "next/navigation";
 import { login, logout, register } from "@/actions/auth";
 import { Button } from "@/components/ui/button";
+import type { LoginActionState, RegisterActionState } from "@/schemas/user";
 
 export type AuthMode = "signin" | "signup";
 
-export type AuthFormState = {
-  status: "idle" | "success" | "error";
-  message?: string;
-  user?: {
-    id: number;
-    name: string;
-    email: string;
-  };
-};
-
-const INITIAL_STATE: AuthFormState = {
-  status: "idle",
-};
-
 const inputClassName =
-  "w-full rounded-lg border border-input bg-background px-3 py-2 text-sm text-foreground outline-none transition focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50";
+  "w-full rounded-lg border border-input bg-background px-3 py-2 text-sm text-foreground outline-none transition focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20";
 
-/** Interactive sign-in / sign-up form wired to user auth Server Actions. */
+/** Run an auth Server Action and refresh the current route on success. */
+async function runAuthAction<
+  TState extends LoginActionState | RegisterActionState,
+>(
+  action: (formData: FormData) => Promise<TState>,
+  formData: FormData,
+  refresh: () => void,
+): Promise<TState> {
+  try {
+    const result = await action(formData);
+    if (result.success) {
+      refresh();
+    }
+    return result;
+  } catch (error) {
+    return {
+      success: false,
+      message:
+        error instanceof Error ? error.message : "Authentication failed.",
+    } as TState;
+  }
+}
+
+/** Interactive sign-in / sign-up form wired to auth Server Actions. */
 export function AuthForm() {
   const router = useRouter();
   const [mode, setMode] = useState<AuthMode>("signin");
 
-  async function submitAuth(
-    _prevState: AuthFormState,
-    formData: FormData,
-  ): Promise<AuthFormState> {
-    const actionMode: AuthMode =
-      formData.get("mode") === "signup" ? "signup" : "signin";
+  const [loginState, loginFormAction, isLoginPending] = useActionState(
+    (_prevState: LoginActionState | null, formData: FormData) =>
+      runAuthAction(login, formData, router.refresh),
+    null,
+  );
 
-    try {
-      const user =
-        actionMode === "signup"
-          ? await register(formData)
-          : await login(formData);
-
-      router.refresh();
-      return {
-        status: "success",
-        message:
-          actionMode === "signup"
-            ? "Account created successfully."
-            : "Signed in successfully.",
-        user: {
-          id: user.id,
-          name: user.name,
-          email: user.email,
-        },
-      };
-    } catch (error) {
-      return {
-        status: "error",
-        message:
-          error instanceof Error ? error.message : "Authentication failed.",
-      };
-    }
-  }
-
-  const [state, formAction, isPending] = useActionState(
-    submitAuth,
-    INITIAL_STATE,
+  const [registerState, registerFormAction, isRegisterPending] = useActionState(
+    (_prevState: RegisterActionState | null, formData: FormData) =>
+      runAuthAction(register, formData, router.refresh),
+    null,
   );
 
   const isSignUp = mode === "signup";
+  const formAction = isSignUp ? registerFormAction : loginFormAction;
+  const isPending = isSignUp ? isRegisterPending : isLoginPending;
+  const state = isSignUp ? registerState : loginState;
+
+  const nameError =
+    isSignUp && registerState && !registerState.success
+      ? registerState.fieldErrors?.name?.[0]
+      : undefined;
+  const emailError =
+    state && !state.success ? state.fieldErrors?.email?.[0] : undefined;
+  const passwordError =
+    state && !state.success ? state.fieldErrors?.password?.[0] : undefined;
+
   const toggleMode = () => setMode(isSignUp ? "signin" : "signup");
 
   return (
@@ -113,8 +108,6 @@ export function AuthForm() {
       </div>
 
       <form action={formAction} noValidate className="space-y-4">
-        <input type="hidden" name="mode" value={mode} />
-
         {isSignUp && (
           <div className="space-y-1.5">
             <label htmlFor="name" className="block text-sm font-medium">
@@ -126,8 +119,12 @@ export function AuthForm() {
               type="text"
               autoComplete="name"
               placeholder="Alice Smith"
+              aria-invalid={Boolean(nameError)}
               className={inputClassName}
             />
+            {nameError && (
+              <p className="text-xs text-destructive">{nameError}</p>
+            )}
           </div>
         )}
 
@@ -141,8 +138,12 @@ export function AuthForm() {
             type="email"
             autoComplete="email"
             placeholder="alice@example.com"
+            aria-invalid={Boolean(emailError)}
             className={inputClassName}
           />
+          {emailError && (
+            <p className="text-xs text-destructive">{emailError}</p>
+          )}
         </div>
 
         <div className="space-y-1.5">
@@ -155,15 +156,19 @@ export function AuthForm() {
             type="password"
             autoComplete={isSignUp ? "new-password" : "current-password"}
             placeholder="At least 8 characters"
+            aria-invalid={Boolean(passwordError)}
             className={inputClassName}
           />
+          {passwordError && (
+            <p className="text-xs text-destructive">{passwordError}</p>
+          )}
         </div>
 
-        {state.message && (
+        {state?.message && (
           <div
             role="status"
             className={
-              state.status === "error"
+              !state.success
                 ? "rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
                 : "rounded-lg border border-border bg-muted px-3 py-2 text-sm text-foreground"
             }
@@ -195,7 +200,7 @@ export function AuthForm() {
   );
 }
 
-/** Client button that invokes the user's logout Server Action and refreshes the page. */
+/** Client button that invokes the logout Server Action and refreshes the page. */
 export function SignOutButton() {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);

@@ -1,73 +1,108 @@
 "use server";
-import prisma from "@/lib/prisma";
-// TODO(cleanup): Use "@/lib/session" path alias for consistency.
-import { createSession, deleteSession } from "../lib/session";
+import { createSession, deleteSession } from "@/lib/session";
 import { DUMMY_PASSWORD_HASH, hashPassword, verifyPassword } from "@/lib/auth";
 import { LoginSchema, RegisterSchema } from "@/schemas/user";
+import { LoginActionState, RegisterActionState } from "@/schemas/user";
+import zod from "zod";
+import {
+  getUserForAuth,
+  createUser,
+  verifySession,
+  updateUserTokenVersion,
+} from "@/lib/dal";
+import { Prisma } from "@/generated/prisma/client";
 
-//TODO: Implement real auth functions
 // TODO(prod): Add IP + email rate limiting (e.g., Redis/Upstash) to prevent brute-force attacks.
-export async function login(formData: FormData) {
-  const email = String(formData.get("email") ?? "").trim();
-  const password = String(formData.get("password") ?? "");
+export async function login(formData: FormData): Promise<LoginActionState> {
+  const raw = {
+    email: String(formData.get("email") ?? "").trim(),
+    password: String(formData.get("password") ?? ""),
+  };
 
-  const loginData = LoginSchema.safeParse({ email, password });
+  const parsed = LoginSchema.safeParse(raw);
 
-  // TODO(prod): Return structured { error, fieldErrors } state instead of throwing (Next.js redacts thrown Server Action messages in production).
-  if (!loginData.success) {
-    throw new Error("Invalid login data.");
+  if (!parsed.success) {
+    return {
+      success: false,
+      message: "Invalid login data.",
+      fieldErrors: zod.flattenError(parsed.error).fieldErrors,
+    };
   }
 
-  const user = await prisma.user.findUnique({
-    where: { email: loginData.data.email },
-  });
+  const user = await getUserForAuth(parsed.data.email);
 
   const isPasswordValid = await verifyPassword(
     user?.passwordHash || DUMMY_PASSWORD_HASH,
-    loginData.data.password,
+    parsed.data.password,
   );
 
-  // TODO(prod): Combine "!user || !isPasswordValid" into a single generic "Invalid email or password." response to prevent user enumeration.
-  if (!user) {
-    throw new Error("User not found.");
-  }
-
-  if (!isPasswordValid) {
-    throw new Error("Invalid password.");
+  if (!user || !isPasswordValid) {
+    return {
+      success: false,
+      message: "Invalid email or password.",
+    };
   }
 
   await createSession(user.id, user.tokenVersion);
-  return { id: user.id, name: user.name, email: user.email };
+  return {
+    success: true,
+    message: "Logged in successfully.",
+  };
 }
 
 // TODO(prod): Add IP rate limiting on registration.
-export async function register(formData: FormData) {
-  const name = String(formData.get("name") ?? "").trim();
-  const email = String(formData.get("email") ?? "").trim();
-  const password = String(formData.get("password") ?? "");
+export async function register(
+  formData: FormData,
+): Promise<RegisterActionState> {
+  const raw = {
+    name: String(formData.get("name") ?? "").trim(),
+    email: String(formData.get("email") ?? "").trim(),
+    password: String(formData.get("password") ?? ""),
+  };
 
-  const registerData = RegisterSchema.safeParse({ name, email, password });
+  const parsed = RegisterSchema.safeParse(raw);
 
-  // TODO(prod): Return structured { error, fieldErrors } state instead of throwing.
-  if (!registerData.success) {
-    throw new Error("Invalid registration data.");
+  if (!parsed.success) {
+    return {
+      success: false,
+      message: "Invalid registration data.",
+      fieldErrors: zod.flattenError(parsed.error).fieldErrors,
+    };
   }
 
-  const passwordHash = await hashPassword(registerData.data.password);
+  const passwordHash = await hashPassword(parsed.data.password);
 
-  // TODO(prod): Catch Prisma P2002 unique constraint error and return a friendly "email already registered" response.
-  const user = await prisma.user.create({
-    data: {
-      name: registerData.data.name,
-      email: registerData.data.email,
+  try {
+    const user = await createUser(
+      parsed.data.name,
+      parsed.data.email,
       passwordHash,
-    },
-  });
+    );
 
-  await createSession(user.id, user.tokenVersion);
-  return { id: user.id, name: user.name, email: user.email };
+    await createSession(user.id, user.tokenVersion);
+    return {
+      success: true,
+      message: "Account created successfully.",
+    };
+  } catch (error) {
+    if (
+      error instanceof Prisma.PrismaClientKnownRequestError &&
+      error.code === "P2002"
+    ) {
+      return {
+        success: false,
+        message: "Email already registered.",
+        fieldErrors: { email: ["Email already registered."] },
+      };
+    }
+    throw error;
+  }
 }
 
 export async function logout() {
+  const session = await verifySession();
+  if (session) {
+    await updateUserTokenVersion(session.userId);
+  }
   await deleteSession();
 }

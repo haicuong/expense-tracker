@@ -1,3 +1,4 @@
+import { type ActionState } from "@/types/user";
 import * as zod from "zod";
 
 export const NormalizedEmailSchema = zod
@@ -28,4 +29,19 @@ export const LoginSchema = zod.object({
     .max(128, "Password must be at most 128 characters long"),
 });
 
-export type AuthCredentials = zod.infer<typeof RegisterSchema>;
+export type RegisterActionState = ActionState<
+  keyof zod.infer<typeof RegisterSchema>,
+  {
+    id: number;
+    name: string;
+    email: string;
+  }
+>;
+export type LoginActionState = ActionState<
+  keyof zod.infer<typeof LoginSchema>,
+  {
+    id: number;
+    name: string;
+    email: string;
+  }
+>;

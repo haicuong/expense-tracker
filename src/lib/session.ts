@@ -2,11 +2,10 @@ import "server-only";
 import env from "@/lib/env";
 import { SignJWT, jwtVerify } from "jose";
 import { cookies } from "next/headers";
-import prisma from "@/lib/prisma";
 
 const secret = env.SESSION_SECRET;
 export const SESSION_COOKIE_NAME = "session";
-const SESSION_COOKIE_MAX_AGE = 7 * 24 * 60 * 60 * 1000;
+const SESSION_DURATION_MS = 7 * 24 * 60 * 60 * 1000;
 
 async function signToken(
   userId: number,
@@ -20,7 +19,6 @@ async function signToken(
     .sign(secret);
 }
 
-// TODO(prod): Wrap session/user lookup in React cache() to deduplicate DB queries within a single render pass.
 export async function verifyToken(token: string) {
   try {
     const { payload } = await jwtVerify(token, secret);
@@ -29,15 +27,6 @@ export async function verifyToken(token: string) {
       typeof payload.userId !== "number" ||
       typeof payload.tokenVersion !== "number"
     ) {
-      return null;
-    }
-
-    // TODO(prod): Add select: { id: true } (or safe user fields) so passwordHash is not fetched from Postgres.
-    const user = await prisma.user.findUnique({
-      where: { id: payload.userId, tokenVersion: payload.tokenVersion },
-    });
-
-    if (!user) {
       return null;
     }
 
@@ -51,7 +40,7 @@ export async function verifyToken(token: string) {
 }
 
 export async function createSession(userId: number, tokenVersion: number) {
-  const expiresAt = new Date(Date.now() + SESSION_COOKIE_MAX_AGE);
+  const expiresAt = new Date(Date.now() + SESSION_DURATION_MS);
 
   const token = await signToken(userId, tokenVersion, expiresAt);
 
@@ -65,23 +54,9 @@ export async function createSession(userId: number, tokenVersion: number) {
 }
 
 export async function deleteSession() {
-  const token = await verifyToken(
-    (await cookies()).get(SESSION_COOKIE_NAME)?.value ?? "",
-  );
-  // TODO(prod): Make logout idempotent — clearCookie() and return cleanly instead of throwing when cookie is missing/expired.
-  if (!token) {
-    await clearCookie();
-    throw new Error("Invalid session.");
-  }
-  // TODO(prod): Use updateMany with where: { id: token.userId, tokenVersion: token.tokenVersion } to guard against concurrent/replayed revocation.
-  await prisma.user.update({
-    where: { id: token?.userId },
-    data: { tokenVersion: { increment: 1 } },
-  });
-
   await clearCookie();
 }
 
-export async function clearCookie() {
+async function clearCookie() {
   (await cookies()).delete({ name: SESSION_COOKIE_NAME, path: "/" });
 }
